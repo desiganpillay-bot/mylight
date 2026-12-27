@@ -1,0 +1,15 @@
+{
+  "name": "mylight",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "preview:local": "node scripts/local-preview.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.121.0"
+  }
+}
