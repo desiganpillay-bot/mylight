@@ -23,7 +23,9 @@ comment on column public.waitlist_signups.consented_at is
 alter table public.waitlist_signups enable row level security;
 alter table public.waitlist_signups force row level security;
 
-revoke all on table public.waitlist_signups from public, anon, authenticated;
+-- Default privileges on some projects grant ALL on new public tables.
+-- Revoke first so GRANT is not additive with leftover ALL rights.
+revoke all on table public.waitlist_signups from public, anon, authenticated, service_role;
 grant select, insert on table public.waitlist_signups to service_role;
 
 -- No policies for anon or authenticated: RLS denies those roles even if a grant is added later.
