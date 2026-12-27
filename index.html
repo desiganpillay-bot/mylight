@@ -133,10 +133,15 @@
   }
 
   /* ── signup ── */
-  form#notify {
-    display: flex; gap: 8px;
+  .signup {
     width: min(100%, 420px);
     margin: 26px auto 0;
+  }
+  form#notify {
+    display: flex; gap: 8px;
+    width: 100%;
+    margin: 0;
+    position: relative;
   }
   form#notify input {
     flex: 1; min-width: 0;
@@ -160,6 +165,12 @@
   }
   form#notify button:hover { transform: translateY(-1px); box-shadow: 0 16px 30px rgba(231,162,63,0.38); }
   form#notify button:active { transform: translateY(0); }
+  form#notify button:disabled { opacity: 0.7; cursor: wait; transform: none; }
+
+  .hp {
+    position: absolute; left: -10000px; top: auto;
+    width: 1px; height: 1px; overflow: hidden;
+  }
 
   .thanks {
     display: none;
@@ -173,6 +184,19 @@
   }
   .thanks.show { display: block; animation: fade .5s ease both; }
   .hint { margin-top: 11px; font-size: 12.5px; color: var(--ink-3); }
+  .consent {
+    margin-top: 12px;
+    font-size: 12.5px; line-height: 1.5;
+    color: var(--ink-2);
+  }
+  .status {
+    display: none;
+    margin-top: 10px;
+    font-size: 13.5px; line-height: 1.45;
+    color: #f0b2a6;
+  }
+  .status.show { display: block; }
+  .signup.is-invalid form#notify input { border-color: rgba(220,90,70,0.7); }
 
   /* ── faith motif + footer ── */
   .paths {
@@ -231,11 +255,19 @@
     <p class="sub reveal d3">A daily moment of prayer and reflection — in your own faith, or none.</p>
     <p class="patient reveal d3">Please be patient while the lamp is being lit.</p>
 
-    <form id="notify" class="reveal d4" novalidate>
-      <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="Your email" aria-label="Your email" required />
-      <button type="submit">Notify me</button>
-    </form>
-    <div class="hint reveal d4">We'll write once — the morning it glows.</div>
+    <div class="signup reveal d4" id="signup">
+      <form id="notify" novalidate>
+        <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="Your email" aria-label="Your email" required />
+        <div class="hp" aria-hidden="true">
+          <label for="website">Website</label>
+          <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+        </div>
+        <button type="submit">Notify me</button>
+      </form>
+      <p class="consent">By tapping Notify me, you agree to receive My Light launch updates by email. You can unsubscribe or ask for removal at any time.</p>
+      <div class="hint">We'll write once — the morning it glows.</div>
+      <p class="status" id="status" role="alert" aria-live="polite"></p>
+    </div>
 
     <div class="thanks" id="thanks">
       Beautifully done. We'll tell you the moment <strong>My Light</strong> glows. 🪔
@@ -260,37 +292,74 @@
 
   <script>
     (function () {
+      var signup = document.getElementById('signup');
       var form = document.getElementById('notify');
       var thanks = document.getElementById('thanks');
-      var hint = document.querySelector('.hint');
       var email = document.getElementById('email');
+      var website = document.getElementById('website');
+      var status = document.getElementById('status');
+      var button = form.querySelector('button');
+      var startedAt = Date.now();
+      var emailRe = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
-      // restore prior signup
-      try { if (localStorage.getItem('mylight_notified')) reveal(); } catch (e) {}
+      function showError(message) {
+        signup.classList.add('is-invalid');
+        status.textContent = message;
+        status.classList.add('show');
+        email.focus();
+      }
+
+      function clearError() {
+        signup.classList.remove('is-invalid');
+        status.textContent = '';
+        status.classList.remove('show');
+      }
 
       function reveal() {
-        form.style.display = 'none';
-        if (hint) hint.style.display = 'none';
+        signup.style.display = 'none';
         thanks.classList.add('show');
+      }
+
+      function normalizeEmail(value) {
+        return String(value || '').trim().toLowerCase();
       }
 
       form.addEventListener('submit', function (e) {
         e.preventDefault();
-        var v = (email.value || '').trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
-          email.focus();
-          email.style.borderColor = 'rgba(220,90,70,0.7)';
+        clearError();
+
+        var v = normalizeEmail(email.value);
+        email.value = v;
+        if (!emailRe.test(v) || v.length > 254) {
+          showError('Please enter a valid email address.');
           return;
         }
-        // No backend yet — store locally so the page remembers.
-        // Wire this to your email service (Buttondown / Mailchimp / Formspree) on launch.
-        try {
-          var list = JSON.parse(localStorage.getItem('mylight_waitlist') || '[]');
-          list.push({ email: v, at: Date.now() });
-          localStorage.setItem('mylight_waitlist', JSON.stringify(list));
-          localStorage.setItem('mylight_notified', '1');
-        } catch (e) {}
-        reveal();
+
+        button.disabled = true;
+        fetch('/api/waitlist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: v,
+            consent: true,
+            website: website.value || '',
+            startedAt: startedAt
+          })
+        }).then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            return { res: res, data: data };
+          });
+        }).then(function (result) {
+          if (result.res.ok && result.data && result.data.ok) {
+            reveal();
+            return;
+          }
+          showError((result.data && result.data.error) || 'Something went wrong. Please try again.');
+        }).catch(function () {
+          showError('Something went wrong. Please try again.');
+        }).then(function () {
+          button.disabled = false;
+        });
       });
     })();
   </script>
